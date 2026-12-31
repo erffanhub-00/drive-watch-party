@@ -1,0 +1,14 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+test/screenshots/
+test/fixtures/*.mp4
+test/fixtures/*.mkv
+test/fixtures/*.jpg
+test/fixtures/fa-1256.srt
+*.log

@@ -1,0 +1,25 @@
+{
+  "name": "drive-watch-party",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "build:extract": "esbuild src/extract-entry.js --bundle --minify --format=iife --outfile=public/js/extract.bundle.js",
+    "test": "node --test test/unit.test.js",
+    "test:integration": "node test/integration.mjs",
+    "test:browser": "node test/browser.mjs",
+    "build:client": "esbuild client/app.js --bundle --minify --format=iife --target=es2020 --outfile=public/js/app.js && esbuild client/app.css --minify --outfile=public/css/app.css",
+    "build": "npm run build:client && npm run build:extract"
+  },
+  "dependencies": {
+    "mkv-subs": "^0.1.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.66.1",
+    "wrangler": "^4.0.0",
+    "ws": "^8.23.4"
+  }
+}
