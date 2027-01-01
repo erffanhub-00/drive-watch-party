@@ -4,7 +4,7 @@ import { extractFolderId, buildLibrary, compatibility, streamUrl, upstreamDownlo
 import { signSession, verifySession, hashPassword, verifyPassword, timingSafeEqual, signStreamToken, verifyStreamToken } from '../src/auth.js';
 import { parseSubtitles, decodeSubtitleBytes, cueAt } from '../client/lib-subtitles.js';
 import { applyPause, gatePlayback, startPlayback, expectedPosition, driftAction, fmtTime, cleanChatText } from '../client/lib-sync.js';
-import { parseMkvHeader } from '../client/lib-transmux.js';
+import { parseMkvHeader, finishSamples, buildSegment } from '../client/lib-transmux.js';
 import fs from 'node:fs';
 
 test('extractFolderId from link, bare id, junk', () => {
@@ -220,4 +220,60 @@ test('transmux header parse: real MKV tracks + first cluster', () => {
   assert.equal(audio.codec, 'A_AAC');
   assert.ok(head.firstClusterOffset > 0);
   assert.ok(head.duration > 0);
+});
+
+test('transmux B-frame timestamps: exact PTS, monotonic continuous DTS', () => {
+  // Real decode order from an x264 High-profile MKV (25fps, B-frames):
+  // presentation times arrive out of order.
+  const ptsSeq = [0, 0.16, 0.08, 0.04, 0.12, 0.32, 0.24, 0.20, 0.28, 0.48];
+  const mk = (pts) => ({ pts, key: pts === 0, data: new Uint8Array(10) });
+  const seg1 = ptsSeq.slice(0, 5).map(mk);
+  const nextDts = finishSamples(seg1, 0.20, 0.04, null);
+  // DTS monotonic, presentation (dts + signed offset) exactly the PTS.
+  for (let i = 0; i < seg1.length; i++) {
+    if (i) assert.ok(seg1[i].dts > seg1[i - 1].dts, 'dts monotonic');
+    assert.ok(Math.abs(seg1[i].dts + (seg1[i].pts - seg1[i].dts) - seg1[i].pts) < 1e-9);
+  }
+  // Some offsets MUST be negative (B-frames present before their DTS
+  // slot); clamping them to zero was the iPhone glitch/error bug.
+  assert.ok(seg1.some((s) => s.pts - s.dts < 0), 'signed offsets present');
+  const seg2 = ptsSeq.slice(5).map(mk);
+  finishSamples(seg2, 0.52, 0.04, nextDts);
+  assert.ok(seg2[0].dts > seg1[seg1.length - 1].dts, 'dts continuous across segments');
+  assert.ok(Math.abs(seg2[0].dts - (seg1[seg1.length - 1].dts + seg1[seg1.length - 1].dur)) < 1e-9);
+
+  // The muxed trun is version 1 and carries the negative offset as
+  // two's complement, not clamped to zero.
+  const seg = buildSegment(1, seg1, [], 44100);
+  const text = Buffer.from(seg).toString('latin1');
+  const trunAt = text.indexOf('trun');
+  assert.ok(trunAt > 0);
+  assert.equal(seg[trunAt + 4], 1, 'trun version 1 (signed offsets)');
+  const view = new DataView(seg.buffer, seg.byteOffset, seg.byteLength);
+  // trun body: version/flags(4) count(4) data-offset(4), then per
+  // sample: duration, size, flags, composition offset (signed).
+  let p = trunAt + 4 + 4 + 4 + 4;
+  const offsets = [];
+  for (let i = 0; i < seg1.length; i++) { offsets.push(view.getInt32(p + 12)); p += 16; }
+  assert.ok(offsets.some((o) => o < 0), 'negative composition offset in trun');
+  seg1.forEach((s, i) => {
+    const presented = s.dts + offsets[i] / 90000;
+    assert.ok(Math.abs(presented - s.pts) < 0.001, `sample ${i} presents at its PTS`);
+  });
+});
+
+test('transmux audio priming: negative PTS never reaches tfdt', () => {
+  const audio = [{ pts: 0, key: true, data: new Uint8Array(4) },
+    { pts: 0.023, key: true, data: new Uint8Array(4) }];
+  finishSamples(audio, 0.046, 0.023, audio[0].pts);
+  assert.ok(audio[0].dts >= 0);
+  const seg = buildSegment(1, [{ pts: 0, key: true, data: new Uint8Array(4), dts: 0, dur: 0.04 }], audio, 44100);
+  const text = Buffer.from(seg).toString('latin1');
+  const tfdtAt = text.lastIndexOf('tfdt');
+  const view = new DataView(seg.buffer, seg.byteOffset, seg.byteLength);
+  // tfdt v1: version/flags(4) + uint64 baseMediaDecodeTime.
+  const hi = view.getUint32(tfdtAt + 8);
+  const lo = view.getUint32(tfdtAt + 12);
+  assert.equal(hi, 0, 'audio tfdt not wrapped negative');
+  assert.ok(lo < 44100, 'audio tfdt near zero');
 });

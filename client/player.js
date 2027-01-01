@@ -361,6 +361,9 @@ export class Player {
           } else {
             this.errorEl.textContent = t('videoError');
           }
+          // Tiny diagnostics line: a screenshot of the error then tells
+          // us the exact codec/profile instead of another guessing round.
+          if (err?.detail) this.errorEl.textContent += ` (${err.detail})`;
           this.errorEl.hidden = false;
           this.onTransmuxError?.(err);
         },
