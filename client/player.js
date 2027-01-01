@@ -135,7 +135,11 @@ export class Player {
       v.addEventListener(ev, () => this.#tick());
     }
     v.addEventListener('error', () => {
-      this.errorEl.textContent = t('videoError');
+      // MEDIA_ERR_SRC_NOT_SUPPORTED (4): container/codec this browser
+      // cannot play — say exactly that, not a vague Drive hint.
+      this.errorEl.textContent = (this.unsupported || v.error?.code === 4)
+        ? t('videoErrorFormat', (this.formatExt || 'MKV').toUpperCase())
+        : t('videoError');
       this.errorEl.hidden = false;
     }, true);
     // Mid-play stall: 'waiting' that persists while the room says
@@ -316,9 +320,21 @@ export class Player {
     return this.knownDuration > 0 ? this.knownDuration : 0;
   }
 
-  load(url, durationMs = null) {
+  load(url, durationMs = null, meta = null) {
     this.errorEl.hidden = true;
     if (durationMs) this.knownDuration = durationMs / 1000;
+    // Early, honest detection: Safari/iPhone cannot play MKV/AVI at all.
+    // canPlayType('') for the container = this browser will error, so say
+    // so immediately instead of a black player and a vague error later.
+    const name = meta?.name || meta?.videoName || '';
+    this.formatExt = (name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+    const mime = meta?.mime || { mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+      mov: 'video/quicktime', webm: 'video/webm' }[this.formatExt.toLowerCase()] || '';
+    this.unsupported = !!mime && this.video.canPlayType(mime) === '';
+    if (this.unsupported) {
+      this.errorEl.textContent = t('videoErrorFormat', this.formatExt.toUpperCase());
+      this.errorEl.hidden = false;
+    }
     if (this.video.getAttribute('src') !== url) this.video.src = url;
     this.#tick();
   }

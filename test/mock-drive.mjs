@@ -16,6 +16,7 @@ const TREE = {
     { id: 'folder-dune', name: 'Dune (2021)', mimeType: FOLDER },
     { id: 'folder-series', name: 'Test Series', mimeType: FOLDER },
     { id: 'folder-xss', name: '<img src=x onerror=alert(1)>', mimeType: FOLDER },
+    { id: 'folder-mkv', name: 'MKV Film', mimeType: FOLDER },
     { id: 'vid-loose', name: 'Loose Film.mp4', mimeType: 'video/mp4', size: '1590801' },
     { id: 'sub-root', name: 'root-fa.srt', mimeType: 'text/plain' },
   ],
@@ -35,6 +36,10 @@ const TREE = {
       videoMediaMetadata: { durationMillis: '30000', width: 640, height: 360 } },
     { id: 'sub-ep-fa', name: 'fa.srt', mimeType: 'text/plain' },
   ],
+  'folder-mkv': [
+    { id: 'vid-mkv', name: 'Film.720p.Hardsub.mkv', mimeType: 'video/x-matroska', size: '210557531',
+      videoMediaMetadata: { durationMillis: '1321488', width: 1280, height: 720 } },
+  ],
   'folder-xss': [
     { id: 'vid-xss', name: 'xss.mp4', mimeType: 'video/mp4', size: '1590801' },
     { id: 'sub-xss', name: '<script>alert(2)</script>.srt', mimeType: 'text/plain' },
@@ -43,7 +48,7 @@ const TREE = {
 
 const FILES = {
   'vid-dune': 'sample.mp4', 'vid-loose': 'sample.mp4', 'vid-ep1': 'sample.mp4',
-  'vid-ep2': 'sample.mp4', 'vid-ep10': 'sample.mp4', 'vid-xss': 'sample.mp4',
+  'vid-ep2': 'sample.mp4', 'vid-ep10': 'sample.mp4', 'vid-xss': 'sample.mp4', 'vid-mkv': 'sample-subs.mkv',
   'sub-dune-fa': 'fa-1256.srt', 'sub-root': 'fa-1256.srt', 'sub-ep-fa': 'fa.srt',
   'sub-dune-en': 'en.srt', 'poster-dune': 'poster.jpg',
 };
@@ -88,8 +93,9 @@ export function startMockDrive(port = 0) {
       const filePath = path.join(FIX, file);
       const size = fs.statSync(filePath).size;
       const type = file.endsWith('.mp4') ? 'video/mp4'
-        : file.endsWith('.mkv') ? 'video/x-matroska'
         : file.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream';
+      const disposition = file.endsWith('.mkv')
+        ? { 'content-disposition': `attachment; filename="${file}"` } : {};
       const range = req.headers.range;
       if (range) {
         const m = range.match(/bytes=(\d*)-(\d*)/);
@@ -97,14 +103,14 @@ export function startMockDrive(port = 0) {
         let end = m[2] ? Number(m[2]) : size - 1;
         end = Math.min(end, size - 1);
         res.writeHead(206, {
-          'content-type': type, 'accept-ranges': 'bytes',
+          'content-type': type, 'accept-ranges': 'bytes', ...disposition,
           ...(url.pathname === '/download' ? { 'cross-origin-resource-policy': 'same-site' } : {}),
           'content-range': `bytes ${start}-${end}/${size}`,
           'content-length': end - start + 1,
         });
         return fs.createReadStream(filePath, { start, end }).pipe(res);
       }
-      res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size, ...(url.pathname === '/download' ? { 'cross-origin-resource-policy': 'same-site' } : {}) });
+      res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size, ...disposition, ...(url.pathname === '/download' ? { 'cross-origin-resource-policy': 'same-site' } : {}) });
       return fs.createReadStream(filePath).pipe(res);
     }
     res.writeHead(404);

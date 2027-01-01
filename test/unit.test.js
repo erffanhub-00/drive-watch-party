@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractFolderId, buildLibrary, compatibility, streamUrl, upstreamDownloadUrl, isValidFileId, normalizeMedia } from '../src/drive.js';
+import { extractFolderId, buildLibrary, compatibility, streamUrl, upstreamDownloadUrl, isValidFileId, normalizeMedia, streamContentType } from '../src/drive.js';
 import { signSession, verifySession, hashPassword, verifyPassword, timingSafeEqual, signStreamToken, verifyStreamToken } from '../src/auth.js';
 import { parseSubtitles, decodeSubtitleBytes, cueAt } from '../client/lib-subtitles.js';
 import { applyPause, gatePlayback, startPlayback, expectedPosition, driftAction, fmtTime, cleanChatText } from '../client/lib-sync.js';
@@ -16,8 +16,9 @@ test('extractFolderId from link, bare id, junk', () => {
 test('compatibility badges', () => {
   assert.equal(compatibility('movie.mp4'), 'likely');
   assert.equal(compatibility('movie.webm'), 'likely');
-  assert.equal(compatibility('movie.mkv'), 'uncertain');
-  assert.equal(compatibility('movie.avi'), 'uncertain');
+  assert.equal(compatibility('movie.mkv'), 'mkv');
+  assert.equal(compatibility('movie.avi'), 'unsupported');
+  assert.equal(compatibility('movie.mov'), 'uncertain');
 });
 
 test('playback is same-origin stream, upstream stays server-side', () => {
@@ -154,7 +155,7 @@ test('buildLibrary with mocked Drive', async () => {
   assert.equal(counts.videos, 4);
   const dune = titles.find((t) => t.name.startsWith('Dune'));
   assert.equal(dune.posterId, 'p1');
-  assert.equal(dune.videos[0].compat, 'uncertain');
+  assert.equal(dune.videos[0].compat, 'mkv');
   assert.equal(dune.videos[0].durationMs, 9360000);
   const loose = titles.find((t) => t.loose);
   assert.equal(loose.subtitles[0].name, 'root-fa.srt');
@@ -197,4 +198,12 @@ test('cleanChatText trims and caps', () => {
   assert.equal(cleanChatText('  سلام  '), 'سلام');
   assert.equal(cleanChatText('x'.repeat(600)).length, 500);
   assert.equal(cleanChatText(null), '');
+});
+
+test('stream content type from Drive disposition', () => {
+  assert.equal(streamContentType('application/octet-stream',
+    'attachment; filename="Film.720p.Hardsub.mkv"'), 'video/x-matroska');
+  assert.equal(streamContentType('video/mp4', ''), 'video/mp4');
+  assert.equal(streamContentType('application/octet-stream', ''), 'video/mp4');
+  assert.equal(streamContentType('', 'attachment; filename="a.webm"'), 'video/webm');
 });

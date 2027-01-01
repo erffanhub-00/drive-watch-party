@@ -78,7 +78,8 @@ node test/perf-probe.mjs  # throttled-guest sync latency probe
 
 ## Honest limits
 
-- MP4 (H.264 + AAC) and WebM play reliably. MKV, HEVC, and DTS depend on the viewer's browser and may not play.
+- MP4 (H.264 + AAC) and WebM play reliably. MKV plays in Chrome/Edge/Android when its codecs are H.264 + AAC, but Safari/iPhone cannot play MKV at all — convert those films to MP4 (H.264 + AAC) if anyone watches on an iPhone. HEVC and DTS may not play either. The film card and the player say this plainly instead of failing silently.
+- The invite link stays the same while the room is open: refreshing or re-entering the same film never changes it. It changes only when you close the room (or rotate the link) and start a new one.
 - A far seek downloads from the previous keyframe; on a slow connection that wait is network-bound and no player can skip it. Pre-buffering starts the moment the host seeks, so the wait overlaps the host's own pause.
 - The room password protects the room, not the Drive file: anyone who has the file link can download it.
 - Image-based embedded subtitles (PGS/VobSub) cannot be turned into text; use a separate subtitle file for those.

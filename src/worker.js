@@ -5,7 +5,7 @@ import {
 } from './auth.js';
 import {
   extractFolderId, buildLibrary, fetchSubtitleBytes, streamUrl, upstreamDownloadUrl,
-  isValidFileId, posterUrl, DriveError,
+  isValidFileId, posterUrl, DriveError, streamContentType,
 } from './drive.js';
 import { decodeSubtitleBytes } from '../client/lib-subtitles.js';
 
@@ -109,12 +109,14 @@ function findTitle(library, titleId) {
 async function buildMedia(env, title, video, defaultSubtitleId = null) {
   const episodes = await Promise.all(title.videos.map(async (v) => ({
     id: v.id, name: v.name, durationMs: v.durationMs || null,
+    mime: v.mime || '', compat: v.compat || 'uncertain',
     playbackUrl: streamUrl(v.id, await signStreamToken(env.ADMIN_PASSWORD, v.id)),
   })));
   const current = episodes.find((e) => e.id === video.id);
   return {
     titleId: title.id, title: title.name,
     videoId: video.id, videoName: video.name,
+    mime: video.mime || '', compat: video.compat || 'uncertain',
     durationMs: video.durationMs || null,
     playbackUrl: current.playbackUrl,
     episodes,
@@ -326,7 +328,8 @@ async function handleApi(request, env, url) {
       return json({ error: 'drive_error' }, 502);
     }
     const headers = {
-      'content-type': contentType || 'video/mp4',
+      'content-type': streamContentType(contentType,
+        upstream.headers.get('content-disposition') || ''),
       'accept-ranges': 'bytes',
       // Browser-private cache only (never shared/CDN): seeking back to an
       // already-seen part reuses it instead of re-streaming from Drive.
@@ -430,6 +433,20 @@ async function handleApi(request, env, url) {
     const video = title?.videos.find((v) => v.id === videoId);
     if (!title || !video) return json({ error: 'not_found' }, 404);
     const previous = await app.getActiveRoom();
+    // Same film again (host refreshed / re-entered / re-clicked): the
+    // invite link must NOT change. Reuse the live room as-is; only an
+    // explicit close/rotate or a different film makes a new link.
+    if (previous && previous.titleId === titleId) {
+      const room = await roomStub(env, previous.roomId).getRoom();
+      if (room && room.status === 'active') {
+        if (password) {
+          await roomStub(env, previous.roomId)
+            .updateSettings({ passwordHash: await hashPassword(String(password)) });
+        }
+        const media = await withFreshSubtitles(env, room.media);
+        return json({ ok: true, token: previous.token, media, reused: true });
+      }
+    }
     if (previous) await roomStub(env, previous.roomId).close().catch(() => {});
     const token = randomToken(32);
     const roomId = await sha256Hex(token);

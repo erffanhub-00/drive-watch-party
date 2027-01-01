@@ -133,7 +133,7 @@ async function main() {
     await page.click('#wiz-finish');
     await page.waitForSelector('.film');
     const filmCount = await page.locator('.film').count();
-    check('panel shows films', filmCount === 4, 'count=' + filmCount);
+    check('panel shows films', filmCount === 5, 'count=' + filmCount);
     const pageText = await page.content();
     check('api key not in panel HTML', !pageText.includes(TEST_API_KEY));
     check('xss film name did not execute', !xssFired);
@@ -366,6 +366,10 @@ async function main() {
     await page.goto(BASE + '/');
     await page.waitForSelector('.film');
 
+    const mkvCardText = await page.locator('.film', { hasText: 'MKV Film' }).innerText();
+    check('mkv card warns Safari/iPhone cannot play', mkvCardText.includes('MKV')
+      && mkvCardText.includes('سافاری'), mkvCardText);
+
     // room: host creates, guest joins in second context
     await page.locator('.film', { hasText: 'Dune (2021)' }).locator('[data-room]').click();
     await page.waitForSelector('#host-name-dialog[open]');
@@ -390,6 +394,12 @@ async function main() {
       && await page.locator('#invite-link').count() === 1
       && await page.locator('#close-room').count() === 1);
     await page.screenshot({ path: SHOTS + 'host-room-fa-desktop.png', fullPage: true });
+
+    // host refresh: back in the same room, invite link unchanged
+    await page.reload();
+    await page.waitForSelector('#invite-link');
+    check('host refresh keeps same invite link',
+      await page.locator('#invite-link').inputValue() === invite);
 
     const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const guest = await guestContext.newPage();

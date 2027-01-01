@@ -35,8 +35,12 @@ export function normalizeMedia(media, tokenFor = null) {
   const url = (id) => streamUrl(id, tokenFor ? tokenFor(id) : '');
   return {
     ...media,
+    compat: media.compat || compatibility(media.videoName || '', media.mime || ''),
     playbackUrl: url(media.videoId),
-    episodes: (media.episodes || []).map((e) => ({ ...e, playbackUrl: url(e.id) })),
+    episodes: (media.episodes || []).map((e) => ({
+      ...e, compat: e.compat || compatibility(e.name || '', e.mime || ''),
+      playbackUrl: url(e.id),
+    })),
     subtitles: Array.isArray(media.subtitles) ? media.subtitles : [],
   };
 }
@@ -53,7 +57,28 @@ export function compatibility(name, mime = '') {
   const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
   if (ext === 'mp4' || ext === 'm4v' || mime === 'video/mp4') return 'likely';
   if (ext === 'webm') return 'likely';
-  return 'uncertain'; // mkv / mov / avi: codec-dependent in browsers
+  // MKV (Matroska): Chrome/Edge/Android play H.264+AAC MKV, Safari/iPhone
+  // cannot play the container at all, whatever the codecs inside.
+  if (ext === 'mkv' || mime === 'video/x-matroska') return 'mkv';
+  if (ext === 'avi') return 'unsupported'; // no browser plays AVI
+  return 'uncertain'; // mov etc: codec-dependent in browsers
+}
+
+const EXT_CONTENT_TYPE = {
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm',
+  mkv: 'video/x-matroska', mov: 'video/quicktime', avi: 'video/x-msvideo',
+};
+
+// Drive's download endpoint serves films as application/octet-stream
+// (verified on a real MKV, 2027-01-01); passing that through makes some
+// browsers refuse the <video>. Derive the real type from the upstream
+// Content-Disposition filename instead.
+export function streamContentType(upstreamType = '', disposition = '') {
+  const type = String(upstreamType).split(';')[0].trim().toLowerCase();
+  if (type.startsWith('video/')) return type;
+  const name = String(disposition).match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1] || '';
+  const ext = (decodeURIComponent(name).match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+  return EXT_CONTENT_TYPE[ext] || 'video/mp4';
 }
 
 export class DriveError extends Error {

@@ -116,7 +116,7 @@ async function main() {
     r = await req('/api/state', { cookie: admin });
     check('wizard draft resumable', r.data.draft?.step === 2);
     r = await req('/api/setup/test', { method: 'POST', cookie: admin, body: { folderLink: `https://drive.google.com/drive/folders/${ROOT_ID}`, apiKey: TEST_API_KEY } });
-    check('connection test ok with counts', r.status === 200 && r.data.counts.titles === 4 && r.data.counts.videos === 6, JSON.stringify(r.data));
+    check('connection test ok with counts', r.status === 200 && r.data.counts.titles === 5 && r.data.counts.videos === 7, JSON.stringify(r.data));
     r = await req('/api/setup/finish', { method: 'POST', cookie: admin, body: { folderLink: `https://drive.google.com/drive/folders/${ROOT_ID}`, apiKey: TEST_API_KEY } });
     check('setup finish ok', r.status === 200);
     r = await req('/api/state', { cookie: admin });
@@ -133,6 +133,9 @@ async function main() {
     check('episodes naturally sorted', series.videos.map((v) => v.name).join(',') === 'S01E01.mp4,S01E02.mp4,S01E10.mp4',
       series.videos.map((v) => v.name).join(','));
     check('poster present', !!dune.poster);
+    const mkvTitle = r.data.titles.find((t) => t.name === 'MKV Film');
+    check('mkv compat flagged', mkvTitle?.videos[0].compat === 'mkv'
+      && mkvTitle.videos[0].mime === 'video/x-matroska', JSON.stringify(mkvTitle));
     check('no api key in library response', !JSON.stringify(r.data).includes(TEST_API_KEY));
 
     // subtitle content incl windows-1256 decode
@@ -153,6 +156,13 @@ async function main() {
     r = await req('/api/room/create', { method: 'POST', cookie: admin, body: { titleId: dune.id, videoId: 'vid-dune', subtitleId: 'sub-dune-fa', password: 'room123' } });
     check('room created', r.status === 200 && !!r.data.token);
     const token = r.data.token;
+    // Host refresh / re-click same film: SAME invite link, room reused,
+    // existing password not cleared by the empty password the client sends.
+    r = await req('/api/room/create', { method: 'POST', cookie: admin, body: { titleId: dune.id, videoId: 'vid-dune', password: '' } });
+    check('re-create same film keeps same invite token', r.status === 200
+      && r.data.token === token && r.data.reused === true, JSON.stringify(r.data).slice(0, 200));
+    r = await req('/api/state', { cookie: admin });
+    check('state after refresh shows same token', r.data.activeRoom?.token === token);
 
     r = await req('/api/library'); // no cookie = guest
     check('guest cannot reach library', r.status === 401);
@@ -216,6 +226,10 @@ async function main() {
     check('stream rejects bad file id', sr.status === 400, 'status=' + sr.status);
     sr = await streamReq(soloStreamUrl, null, 'bytes=0-49');
     check('signed stream token works without cookie', sr.status === 206 && sr.bytes === 50, 'status=' + sr.status);
+    sr = await streamReq('/api/stream/vid-mkv', admin, 'bytes=0-99');
+    check('mkv stream gets matroska content-type (Drive sends octet-stream)',
+      sr.status === 206 && (sr.headers.get('content-type') || '').includes('video/x-matroska'),
+      'ct=' + sr.headers.get('content-type'));
     sr = await streamReq(soloStreamUrl.replace('vid-dune', 'vid-ep1'), null, 'bytes=0-49');
     check('stream token cannot be reused for another file', sr.status === 401, 'status=' + sr.status);
 

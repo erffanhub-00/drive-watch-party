@@ -185,7 +185,7 @@ function roomView({ token, media: initialMedia, role, name = '', container = app
   });
   const episodeDuration = (m) =>
     (m.episodes || []).find((e) => e.id === m.videoId)?.durationMs || m.durationMs || null;
-  player.load(media.playbackUrl, episodeDuration(media));
+  player.load(media.playbackUrl, episodeDuration(media), media);
   player.setEpisodes(media.episodes || [], media.videoId);
   if (role === 'guest') player.autoAdvance = false; // host drives auto-advance
   player.onEpisodePick = (videoId) => {
@@ -311,6 +311,7 @@ function roomView({ token, media: initialMedia, role, name = '', container = app
   // which rebuffered and re-opened the gate — the visible stutter.)
   let bufferToken = 0;
   function bufferAt(position, onReady = null) {
+    if (player.unsupported) { onReady?.(); return; } // cannot play here; don't freeze everyone
     const token = ++bufferToken;
     const v = player.video;
     clearInterval(gateTimer);
@@ -401,7 +402,7 @@ function roomView({ token, media: initialMedia, role, name = '', container = app
         !== JSON.stringify(media.subtitles || []);
       media = state.media;
       if (changed) {
-        player.load(media.playbackUrl, episodeDuration(media));
+        player.load(media.playbackUrl, episodeDuration(media), media);
         player.setEpisodes(media.episodes || [], media.videoId);
         const nameEl = container.querySelector('[data-role="video-name"]');
         if (nameEl) nameEl.textContent = media.videoName;
@@ -693,7 +694,7 @@ async function panelView(state) {
   let tab = 'movies';
   // Host refresh while in the room lands back in the room.
   let roomOpen = !!activeRoom
-    && sessionStorage.getItem('wp-room-open') === activeRoom.token;
+    && localStorage.getItem('wp-room-open') === activeRoom.token;
   let roomCleanup = null;
 
   function filmCard(title) {
@@ -709,7 +710,9 @@ async function panelView(state) {
       <div class="body">
         <h3>${esc(title.name)}</h3>
         ${meta ? `<div class="muted">${meta}</div>` : ''}
-        ${video.compat === 'uncertain' ? `<div><span class="badge">${esc(t('compatUncertain'))}</span></div>` : ''}
+        ${video.compat === 'mkv' ? `<div><span class="badge">${esc(t('compatMkv'))}</span></div>`
+          : video.compat === 'unsupported' ? `<div><span class="badge">${esc(t('compatUnsupported'))}</span></div>`
+          : video.compat === 'uncertain' ? `<div><span class="badge">${esc(t('compatUncertain'))}</span></div>` : ''}
         <div class="row">
           <button class="btn btn-primary" data-room="${esc(title.id)}" type="button">${esc(t('watchWithFriends'))}</button>
           <button class="btn" data-solo="${esc(title.id)}" type="button">${esc(t('solo'))}</button>
@@ -720,8 +723,8 @@ async function panelView(state) {
 
   function render(filter = '') {
     if (roomCleanup) { roomCleanup(); roomCleanup = null; }
-    if (roomOpen && activeRoom) sessionStorage.setItem('wp-room-open', activeRoom.token);
-    else sessionStorage.removeItem('wp-room-open');
+    if (roomOpen && activeRoom) localStorage.setItem('wp-room-open', activeRoom.token);
+    else localStorage.removeItem('wp-room-open');
     const shown = titles.filter((title) =>
       title.name.toLowerCase().includes(filter.toLowerCase()));
     const invite = activeRoom ? `${location.origin}/r/${activeRoom.token}` : '';
@@ -986,7 +989,7 @@ async function panelView(state) {
         if (!window.__mkvSubs) {
           await new Promise((resolve, reject) => {
             const script = document.createElement('script');
-            script.src = '/js/extract.bundle.js?v=5';
+            script.src = '/js/extract.bundle.js?v=6';
             script.onload = resolve;
             script.onerror = reject;
             document.head.appendChild(script);
@@ -1052,6 +1055,7 @@ async function soloView(titleId, videoId, subtitleId) {
     </div>`;
   const media = {
     titleId, title: data.title, videoName: data.videoName, videoId: data.videoId,
+    mime: data.mime, compat: data.compat,
     playbackUrl: data.playbackUrl, episodes: data.episodes || [],
     subtitles: data.subtitles,
     defaultSubtitleId: subtitleId ?? data.chosenSubtitleId,
@@ -1074,7 +1078,7 @@ async function soloView(titleId, videoId, subtitleId) {
     currentId = episode.id;
     document.querySelector('[data-role="video-name"]').textContent = episode.name;
     player.setEpisodes(media.episodes, currentId);
-    player.load(episode.playbackUrl, episode.durationMs || data.durationMs || null);
+    player.load(episode.playbackUrl, episode.durationMs || data.durationMs || null, episode);
     const progress = getProgress(titleId)[currentId];
     const resumeAt = progress && !progress.watched ? progress.position : 0;
     player.video.addEventListener('loadedmetadata', () => {
