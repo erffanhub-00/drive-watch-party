@@ -12,6 +12,10 @@ ffmpeg -y -v error -i sample.mp4 -i en.srt -i en.ass \
 
 ffmpeg -y -v error -i sample.mp4 -c copy sample-nosubs.mkv
 
+ffmpeg -y -v error -f lavfi -i testsrc2=size=320x180:rate=25:duration=5 \
+  -f lavfi -i sine=frequency=440:duration=5 \
+  -c:v libx265 -pix_fmt yuv420p -c:a aac -shortest sample-hevc.mkv
+
 ffmpeg -y -v error -f lavfi -i color=c=0x224466:size=640x360:duration=1 \
   -frames:v 1 poster.jpg
 

@@ -133,7 +133,7 @@ async function main() {
     await page.click('#wiz-finish');
     await page.waitForSelector('.film');
     const filmCount = await page.locator('.film').count();
-    check('panel shows films', filmCount === 5, 'count=' + filmCount);
+    check('panel shows films', filmCount === 6, 'count=' + filmCount);
     const pageText = await page.content();
     check('api key not in panel HTML', !pageText.includes(TEST_API_KEY));
     check('xss film name did not execute', !xssFired);
@@ -367,8 +367,8 @@ async function main() {
     await page.waitForSelector('.film');
 
     const mkvCardText = await page.locator('.film', { hasText: 'MKV Film' }).innerText();
-    check('mkv card warns Safari/iPhone cannot play', mkvCardText.includes('MKV')
-      && mkvCardText.includes('سافاری'), mkvCardText);
+    check('mkv card says iPhone plays it too', mkvCardText.includes('MKV')
+      && mkvCardText.includes('آیفون هم'), mkvCardText);
 
     // room: host creates, guest joins in second context
     await page.locator('.film', { hasText: 'Dune (2021)' }).locator('[data-room]').click();
@@ -675,6 +675,74 @@ async function main() {
     check('guest taken to room-closed page', await guest.locator('video').count() === 0);
     await page.waitForSelector('.film');
     check('host back to films after close', await page.locator('.room-banner').count() === 0);
+
+
+    // MKV room with guest forced through transmux (simulates Safari):
+    // host native, guest in-browser remux; sync + far seek + subtitle.
+    await page.locator('.film', { hasText: 'MKV Film' }).locator('[data-room]').click();
+    await page.waitForSelector('video');
+    const mkvInvite = await page.evaluate(async () => {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      return location.origin + '/r/' + data.activeRoom.token;
+    });
+    const tmContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await tmContext.addInitScript(() => localStorage.setItem('wp-force-transmux', '1'));
+    const tmGuest = await tmContext.newPage();
+    tmGuest.on('request', (r) => { if (r.url().startsWith(BASE)) workerRequests++; });
+    await tmGuest.goto(mkvInvite);
+    await tmGuest.fill('#guest-name', 'آیفون');
+    await tmGuest.click('#guest-join');
+    await tmGuest.waitForSelector('video');
+    check('transmux guest uses MSE blob source',
+      (await tmGuest.evaluate(() => document.querySelector('video').src)).startsWith('blob:'));
+    await showControls(page);
+    await page.click('[data-act="toggle"]'); // play
+    await tmGuest.waitForFunction(() => {
+      const v = document.querySelector('video');
+      return v && !v.paused && v.currentTime > 0.5;
+    }, null, { timeout: 20000 });
+    check('transmux guest plays in sync (buffer gate passed)', true);
+    // host far seek to ~25s
+    await page.evaluate(() => {
+      const bar = document.querySelector('[data-act="seek"]');
+      bar.value = '833';
+      bar.dispatchEvent(new Event('change'));
+    });
+    await tmGuest.waitForFunction(() => {
+      const v = document.querySelector('video');
+      return v.currentTime > 23 && !v.paused;
+    }, null, { timeout: 20000 });
+    check('transmux guest follows far seek and plays', true);
+    // host uploads subtitle -> transmux guest sees overlay at cue time
+    await showControls(page);
+    await page.setInputFiles('[data-act="upload"]', path.join(FIX, 'fa.srt'));
+    await page.evaluate(() => {
+      const bar = document.querySelector('[data-act="seek"]');
+      bar.value = '50'; // ~1.5s, inside first cue
+      bar.dispatchEvent(new Event('change'));
+    });
+    await tmGuest.waitForFunction(() => {
+      const o = document.querySelector('.subtitle-overlay span');
+      return o && !o.hidden && o.textContent.includes('سلام');
+    }, null, { timeout: 20000 });
+    check('subtitle overlay over transmux guest', true);
+    await page.click('#close-room');
+    await tmGuest.waitForFunction(() =>
+      document.body.textContent.includes('اتاق بسته شد'), null, { timeout: 10000 });
+    check('transmux guest taken to room-closed page', true);
+    await page.waitForSelector('.film');
+
+    // unsupported codec inside MKV: precise message, no black player
+    await page.evaluate(() => localStorage.setItem('wp-force-transmux', '1'));
+    await page.locator('.film', { hasText: 'HEVC Film' }).locator('[data-solo]').click();
+    await page.waitForSelector('[data-role="video-error"]:not([hidden])', { timeout: 15000 });
+    const codecErr = await page.locator('[data-role="video-error"]').innerText();
+    check('HEVC mkv shows precise codec message',
+      codecErr.includes('V_MPEGH/ISO/HEVC') && codecErr.includes('H.264'), codecErr);
+    await page.evaluate(() => localStorage.removeItem('wp-force-transmux'));
+    await page.click('#solo-back');
+    await page.waitForSelector('.film');
 
     console.log(`\nworker HTTP requests during browser run: ${workerRequests}`);
     console.log(`mock drive: ${mock.stats.listCalls} list, ${mock.stats.downloadCalls} downloads, ${mock.stats.mediaCalls} subtitle fetches`);

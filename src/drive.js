@@ -57,8 +57,8 @@ export function compatibility(name, mime = '') {
   const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
   if (ext === 'mp4' || ext === 'm4v' || mime === 'video/mp4') return 'likely';
   if (ext === 'webm') return 'likely';
-  // MKV (Matroska): Chrome/Edge/Android play H.264+AAC MKV, Safari/iPhone
-  // cannot play the container at all, whatever the codecs inside.
+  // MKV (Matroska): Chrome/Edge/Android play it natively; Safari/iPhone
+  // get an in-browser remux to MP4 (H.264+AAC only) in the player.
   if (ext === 'mkv' || mime === 'video/x-matroska') return 'mkv';
   if (ext === 'avi') return 'unsupported'; // no browser plays AVI
   return 'uncertain'; // mov etc: codec-dependent in browsers

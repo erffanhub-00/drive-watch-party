@@ -328,6 +328,7 @@ function roomView({ token, media: initialMedia, role, name = '', container = app
     };
     const check = () => {
       if (token !== bufferToken || ended) { clearInterval(gateTimer); return; }
+      if (player.unsupported) { done(); return; } // cannot play here; don't freeze everyone
       if (player.bufferedAhead(position) >= need
         || (v.readyState >= 4 && player.bufferedAhead(position) >= 0.5)) {
         done();
@@ -1078,14 +1079,15 @@ async function soloView(titleId, videoId, subtitleId) {
     currentId = episode.id;
     document.querySelector('[data-role="video-name"]').textContent = episode.name;
     player.setEpisodes(media.episodes, currentId);
-    player.load(episode.playbackUrl, episode.durationMs || data.durationMs || null, episode);
     const progress = getProgress(titleId)[currentId];
     const resumeAt = progress && !progress.watched ? progress.position : 0;
-    player.video.addEventListener('loadedmetadata', () => {
-      if (resumeAt > 5 && resumeAt < player.duration() - 10) {
-        player.video.currentTime = resumeAt;
-      }
-    }, { once: true });
+    const startAt = resumeAt > 5 ? resumeAt : 0;
+    player.load(episode.playbackUrl, episode.durationMs || data.durationMs || null, episode, startAt);
+    if (!player.transmux && startAt) {
+      player.video.addEventListener('loadedmetadata', () => {
+        if (startAt < player.duration() - 10) player.video.currentTime = startAt;
+      }, { once: true });
+    }
     player.video.play().catch(() => {});
   }
   player.onEpisodePick = playEpisode;

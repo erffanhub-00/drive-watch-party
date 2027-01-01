@@ -17,6 +17,7 @@ const TREE = {
     { id: 'folder-series', name: 'Test Series', mimeType: FOLDER },
     { id: 'folder-xss', name: '<img src=x onerror=alert(1)>', mimeType: FOLDER },
     { id: 'folder-mkv', name: 'MKV Film', mimeType: FOLDER },
+    { id: 'folder-hevc', name: 'HEVC Film', mimeType: FOLDER },
     { id: 'vid-loose', name: 'Loose Film.mp4', mimeType: 'video/mp4', size: '1590801' },
     { id: 'sub-root', name: 'root-fa.srt', mimeType: 'text/plain' },
   ],
@@ -40,6 +41,10 @@ const TREE = {
     { id: 'vid-mkv', name: 'Film.720p.Hardsub.mkv', mimeType: 'video/x-matroska', size: '210557531',
       videoMediaMetadata: { durationMillis: '1321488', width: 1280, height: 720 } },
   ],
+  'folder-hevc': [
+    { id: 'vid-hevc', name: 'Film.HEVC.mkv', mimeType: 'video/x-matroska', size: '150840',
+      videoMediaMetadata: { durationMillis: '5000', width: 320, height: 180 } },
+  ],
   'folder-xss': [
     { id: 'vid-xss', name: 'xss.mp4', mimeType: 'video/mp4', size: '1590801' },
     { id: 'sub-xss', name: '<script>alert(2)</script>.srt', mimeType: 'text/plain' },
@@ -48,7 +53,7 @@ const TREE = {
 
 const FILES = {
   'vid-dune': 'sample.mp4', 'vid-loose': 'sample.mp4', 'vid-ep1': 'sample.mp4',
-  'vid-ep2': 'sample.mp4', 'vid-ep10': 'sample.mp4', 'vid-xss': 'sample.mp4', 'vid-mkv': 'sample-subs.mkv',
+  'vid-ep2': 'sample.mp4', 'vid-ep10': 'sample.mp4', 'vid-xss': 'sample.mp4', 'vid-mkv': 'sample-subs.mkv', 'vid-hevc': 'sample-hevc.mkv',
   'sub-dune-fa': 'fa-1256.srt', 'sub-root': 'fa-1256.srt', 'sub-ep-fa': 'fa.srt',
   'sub-dune-en': 'en.srt', 'poster-dune': 'poster.jpg',
 };

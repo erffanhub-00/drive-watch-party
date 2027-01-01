@@ -1,6 +1,7 @@
 import { parseSubtitles, cueAt, decodeSubtitleBytes } from './lib-subtitles.js';
 import { t } from './i18n.js';
 import { fmtTime } from './lib-sync.js';
+import { TransmuxPlayer, transmuxSupported } from './lib-transmux.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -135,6 +136,7 @@ export class Player {
       v.addEventListener(ev, () => this.#tick());
     }
     v.addEventListener('error', () => {
+      if (this.transmux) return; // transmux path reports its own errors
       // MEDIA_ERR_SRC_NOT_SUPPORTED (4): container/codec this browser
       // cannot play — say exactly that, not a vague Drive hint.
       this.errorEl.textContent = (this.unsupported || v.error?.code === 4)
@@ -222,7 +224,8 @@ export class Player {
     const finish = () => { if (!done) { done = true; this.applying--; } };
     this.video.addEventListener('seeked', finish, { once: true });
     setTimeout(finish, 600);
-    try { this.video.currentTime = position; } catch { finish(); }
+    if (this.transmux) this.transmux.seek(position);
+    else try { this.video.currentTime = position; } catch { finish(); }
   }
 
   setRateAuthoritative(rate) {
@@ -296,7 +299,10 @@ export class Player {
     if (this.onCommand) this.onCommand(action, position);
     else if (action === 'play') this.video.play().catch(() => {});
     else if (action === 'pause') this.video.pause();
-    else if (action === 'seek' && position !== null) this.video.currentTime = position;
+    else if (action === 'seek' && position !== null) {
+      if (this.transmux) this.transmux.seek(position);
+      else this.video.currentTime = position;
+    }
   }
 
 
@@ -320,17 +326,52 @@ export class Player {
     return this.knownDuration > 0 ? this.knownDuration : 0;
   }
 
-  load(url, durationMs = null, meta = null) {
+  load(url, durationMs = null, meta = null, startAt = 0) {
     this.errorEl.hidden = true;
     if (durationMs) this.knownDuration = durationMs / 1000;
-    // Early, honest detection: Safari/iPhone cannot play MKV/AVI at all.
-    // canPlayType('') for the container = this browser will error, so say
-    // so immediately instead of a black player and a vague error later.
     const name = meta?.name || meta?.videoName || '';
     this.formatExt = (name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+    const ext = this.formatExt.toLowerCase();
     const mime = meta?.mime || { mkv: 'video/x-matroska', avi: 'video/x-msvideo',
-      mov: 'video/quicktime', webm: 'video/webm' }[this.formatExt.toLowerCase()] || '';
-    this.unsupported = !!mime && this.video.canPlayType(mime) === '';
+      mov: 'video/quicktime', webm: 'video/webm' }[ext] || '';
+    const nativeOk = !mime || this.video.canPlayType(mime) !== '';
+    // MKV where the browser cannot play it natively (Safari/iPhone):
+    // transmux in-browser to fMP4/MSE (H.264+AAC only; other codecs get
+    // a precise message). Chrome/Android keep the proven native path.
+    // localStorage wp-force-transmux=1 forces it (tests / debugging).
+    const force = (() => {
+      try { return localStorage.getItem('wp-force-transmux') === '1'; }
+      catch { return false; }
+    })();
+    const useTransmux = ext === 'mkv' && transmuxSupported() && (!nativeOk || force);
+    if (this.transmux && this.transmuxUrl === url) { this.#tick(); return; }
+    this.transmux?.destroy();
+    this.transmux = null;
+    this.transmuxUrl = null;
+    this.unsupported = false;
+    if (useTransmux) {
+      this.transmuxUrl = url;
+      this.transmux = new TransmuxPlayer(this.video, url, {
+        duration: this.knownDuration || 0,
+        onError: (err) => {
+          if (err?.code === 'unsupported-codec') {
+            this.unsupported = true; // room gate must not wait for us
+            this.errorEl.textContent = t('videoErrorCodec',
+              err.videoCodec || 'MKV', err.audioCodec || '');
+          } else {
+            this.errorEl.textContent = t('videoError');
+          }
+          this.errorEl.hidden = false;
+          this.onTransmuxError?.(err);
+        },
+      });
+      this.transmux.start(startAt);
+      this.#tick();
+      return;
+    }
+    // Early, honest detection for containers this browser cannot play
+    // at all (AVI, or MKV with no MSE to transmux through).
+    this.unsupported = !!mime && !nativeOk;
     if (this.unsupported) {
       this.errorEl.textContent = t('videoErrorFormat', this.formatExt.toUpperCase());
       this.errorEl.hidden = false;
@@ -463,6 +504,8 @@ export class Player {
     document.removeEventListener('fullscreenchange', this.onFsChange);
     clearTimeout(this.hideTimer);
     this.controlsObserver?.disconnect();
+    this.transmux?.destroy();
+    this.transmux = null;
     this.cancelNext();
     this.video.pause();
     this.video.removeAttribute('src');

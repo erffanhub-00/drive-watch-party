@@ -4,6 +4,8 @@ import { extractFolderId, buildLibrary, compatibility, streamUrl, upstreamDownlo
 import { signSession, verifySession, hashPassword, verifyPassword, timingSafeEqual, signStreamToken, verifyStreamToken } from '../src/auth.js';
 import { parseSubtitles, decodeSubtitleBytes, cueAt } from '../client/lib-subtitles.js';
 import { applyPause, gatePlayback, startPlayback, expectedPosition, driftAction, fmtTime, cleanChatText } from '../client/lib-sync.js';
+import { parseMkvHeader } from '../client/lib-transmux.js';
+import fs from 'node:fs';
 
 test('extractFolderId from link, bare id, junk', () => {
   assert.equal(extractFolderId('https://drive.google.com/drive/folders/1AbC_dEfGhIjKlMnOp?usp=sharing'), '1AbC_dEfGhIjKlMnOp');
@@ -206,4 +208,16 @@ test('stream content type from Drive disposition', () => {
   assert.equal(streamContentType('video/mp4', ''), 'video/mp4');
   assert.equal(streamContentType('application/octet-stream', ''), 'video/mp4');
   assert.equal(streamContentType('', 'attachment; filename="a.webm"'), 'video/webm');
+});
+
+test('transmux header parse: real MKV tracks + first cluster', () => {
+  const bytes = new Uint8Array(fs.readFileSync(new URL('./fixtures/sample-subs.mkv', import.meta.url)));
+  const head = parseMkvHeader(bytes.subarray(0, 1024 * 1024));
+  assert.equal(head.complete, true);
+  const video = head.tracks.find((t) => t.type === 1);
+  const audio = head.tracks.find((t) => t.type === 2);
+  assert.equal(video.codec, 'V_MPEG4/ISO/AVC');
+  assert.equal(audio.codec, 'A_AAC');
+  assert.ok(head.firstClusterOffset > 0);
+  assert.ok(head.duration > 0);
 });

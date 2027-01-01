@@ -116,7 +116,7 @@ async function main() {
     r = await req('/api/state', { cookie: admin });
     check('wizard draft resumable', r.data.draft?.step === 2);
     r = await req('/api/setup/test', { method: 'POST', cookie: admin, body: { folderLink: `https://drive.google.com/drive/folders/${ROOT_ID}`, apiKey: TEST_API_KEY } });
-    check('connection test ok with counts', r.status === 200 && r.data.counts.titles === 5 && r.data.counts.videos === 7, JSON.stringify(r.data));
+    check('connection test ok with counts', r.status === 200 && r.data.counts.titles === 6 && r.data.counts.videos === 8, JSON.stringify(r.data));
     r = await req('/api/setup/finish', { method: 'POST', cookie: admin, body: { folderLink: `https://drive.google.com/drive/folders/${ROOT_ID}`, apiKey: TEST_API_KEY } });
     check('setup finish ok', r.status === 200);
     r = await req('/api/state', { cookie: admin });
